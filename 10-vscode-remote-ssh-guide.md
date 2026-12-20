@@ -2,11 +2,23 @@
 
 # 10 — VS Code Remote-SSH Guide
 
-Develop on the OCI VM from Windows with VS Code Remote-SSH while keeping all source code on the server.
+Connect to the OCI VM from Windows 11 with VS Code Remote - SSH while the OpenCode web UI remains the agent chat surface.
 
-## 1. Create the SSH alias first
+## 1. Why Remote - SSH
 
-The `oci-llm` alias does not exist yet. Add a `Host` block to `~/.ssh/config` on Windows:
+- The VS Code Server runs on the VM and the Windows client connects over TCP 22 — no new firewall rules (ufw allows only 22/tcp).
+- Source code stays on the server; nothing is cloned to Windows.
+- The OpenCode web UI remains the agent chat surface. Remote - SSH gives you the editor, terminal, and port preview.
+
+## 2. One-time Windows setup (PowerShell)
+
+Windows 11 already ships the OpenSSH client; check it:
+
+```powershell
+ssh -V
+```
+
+Create `%USERPROFILE%\.ssh\config` (it may not exist yet) and add the `oci-llm` host block:
 
 ```sshconfig
 Host oci-llm
@@ -18,54 +30,58 @@ Host oci-llm
     ServerAliveCountMax 3
 ```
 
-Lock down the private key permissions in PowerShell:
+Windows OpenSSH enforces ACLs on the config file as well as the key. Fix both:
 
 ```powershell
+icacls "$env:USERPROFILE\.ssh\config" /inheritance:r /grant:r "$($env:USERNAME):(F)"
 icacls "$env:USERPROFILE\.ssh\<KEY_NAME>" /inheritance:r /grant:r "$($env:USERNAME):(R)"
 ```
 
-Verify the alias works:
+The error `Bad owner or permissions on C:\Users\<WINDOWS_USER>/.ssh/config` is caused by inherited ACEs from another account, not by the key itself. Removing inheritance and granting only your Windows account fixes it.
+
+`IdentitiesOnly yes` matters because sshd runs with `MaxAuthTries 3`. An SSH agent offering several keys can exhaust the attempts and trigger `Too many authentication failures` even when the right key is present.
+
+Verify:
 
 ```powershell
-ssh oci-llm "hostname; whoami"
+ssh oci-llm "hostname; whoami; dotnet --version"
 ```
 
-Why `IdentitiesOnly yes` matters: sshd has `MaxAuthTries 3`. Without `IdentitiesOnly`, the agent can offer several keys in a row, exhaust the attempts, and fail with "Too many authentication failures" even though the right key exists.
+It must print the instance name, `ubuntu`, and `10.0.116`.
 
-## 2. Install Remote - SSH and connect
+## 3. Install Remote - SSH
 
-1. On Windows VS Code, install the **Remote - SSH** extension (`ms-vscode-remote.remote-ssh`).
-2. Run **Remote-SSH: Connect to Host...** from the Command Palette and choose `oci-llm`.
-3. If asked for the remote platform, pick **Linux**.
-4. Wait for the ARM64 VS Code Server to install on the VM.
-5. Use **File > Open Folder** and open `/home/ubuntu/projects/<REPO>`.
+Install the extension either from PowerShell:
 
-Keep source on the server; nothing is cloned to Windows.
-
-## 3. Install extensions remotely
-
-Open the Extensions view and install in the remote host (**Install in SSH: oci-llm**):
-
-- **C# Dev Kit** (`ms-dotnettools.csdevkit`)
-
-Before installing, verify the remote toolchain in the integrated terminal:
-
-```bash
-dotnet --version
+```powershell
+code --install-extension ms-vscode-remote.remote-ssh
 ```
 
-It should report `10.0.116`.
+or from the Extensions panel (publisher **Microsoft**).
 
-Notes:
+Then press `Ctrl+Shift+P` → **Remote-SSH: Connect to Host...** → `oci-llm` → **Linux** if asked.
 
-- **C# Dev Kit license**: free for individuals, open-source, and academic use; paid in organizations.
-- **IntelliCode for C# Dev Kit is optional** and not required — skip it if you don't need it.
-- **ARM64 caveat**: some third-party extensions have no ARM64 Linux build; check compatibility before installing.
-- Roslyn is heavy on a 2-OCPU VM — avoid running heavy builds or Playwright in OpenCode at the same time.
+The first connection downloads the ARM64 VS Code Server. When connected, the bottom-left badge becomes `SSH: oci-llm`. This opens a second VS Code window; the existing local workspace stays open untouched.
 
-## 4. Settings and cleanup
+## 4. Open the project
 
-User/remote settings snippet:
+In the SSH window, choose **File > Open Folder** → `/home/ubuntu/projects/<REPO>` → trust the authors.
+
+Do not open a local Windows clone of the same repo — one copy lives on the VM.
+
+## 5. Extensions installed remotely
+
+In the SSH window, open Extensions → **C# Dev Kit** (`ms-dotnettools.csdevkit`) → **Install in SSH: oci-llm**. The Windows install does not carry over to the remote host.
+
+- Check the license: free for individuals, open source, and academic use; paid in organizations.
+- Verify `dotnet --version` in the remote terminal first (`10.0.116`).
+- **IntelliCode for C# Dev Kit** is optional and not required — skip it.
+- ARM64 caveat: some third-party extensions may not support ARM64 Linux.
+- Roslyn is heavy on 2 OCPU — avoid running heavy builds or Playwright at the same time as the agent.
+
+## 6. Lightweight settings
+
+Open User settings JSON with `Ctrl+Shift+P` → **Preferences: Open User Settings (JSON)** and add:
 
 ```json
 {
@@ -81,98 +97,91 @@ User/remote settings snippet:
 }
 ```
 
-- `remote.SSH.remoteServerListenOnSocket` is optional. If the connection fails, set it back to `false`.
+- `remote.SSH.remoteServerListenOnSocket` is optional. If the connection fails after enabling it, set it back to `false`.
 - `remote.restoreForwardedPorts` is optional; it restores previously forwarded ports on reconnect.
-- Close extra remote windows when done to free memory.
-- Run **Remote-SSH: Kill VS Code Server on Host...** to stop a stuck or unused server.
-- `~/.vscode-server` grows over time and housekeeping does **not** prune it.
 
-## 5. Port forwarding
+Cleanup:
+
+- Close extra remote windows when finished.
+- Run **Remote-SSH: Kill VS Code Server on Host...** to stop an unused or stuck server.
+- `~/.vscode-server` grows across updates, and the housekeeping timer does not prune it.
+
+## 7. Previewing apps with port forwarding
 
 - **5099** — dev app
 - **3001** — future FreeLLMAPI
-- **4096** — OpenCode web server (see warning below)
 
-`./scripts/verify.sh` starts and stops the app by itself. For a manual preview, run the app on loopback:
+`./scripts/verify.sh` starts and stops the app by itself. For a preview, run the app manually on loopback:
 
 ```bash
-ASPNETCORE_URLS=http://127.0.0.1:5099 dotnet run --project Pilot.csproj --no-launch-profile
+ASPNETCORE_URLS=http://127.0.0.1:5099 dotnet run --project <PROJECT>.csproj --no-launch-profile
 ```
 
-Then forward port **5099** in the VS Code **Ports** panel.
+Then forward port **5099** in the VS Code **Ports** panel and open `http://localhost:5099`.
 
-For persistent forwarding in `~/.ssh/config`:
+Persistent forwarding in `~/.ssh/config`:
 
 ```sshconfig
 LocalForward 127.0.0.1:3001 127.0.0.1:3001
 ```
 
-For an ad hoc forward on the command line:
+Ad hoc form:
 
 ```powershell
 ssh -L 5099:127.0.0.1:5099 oci-llm
 ```
 
-Warning: forwarding **4096** bypasses Cloudflare Access and still requires the server password (`<OPENCODE_PASSWORD>`). Only do this deliberately.
+Note: forwarding **4096** (the OpenCode API) bypasses Cloudflare Access and still requires the server password (`<OPENCODE_PASSWORD>`), so prefer the web UI.
 
-## 6. OpenCode CLI in the integrated terminal
+## 8. OpenCode coexistence in the integrated terminal
 
-`--standalone` works without any password:
+The integrated terminal runs on the VM.
 
-```bash
-opencode run --standalone --model <provider/model> "..."
-opencode --standalone
-```
+- `opencode run --standalone --model <provider/model> "..."` or `opencode --standalone` works with no password and leaves nothing running.
+- `--server http://127.0.0.1:4096` attaches to the systemd server and shares sessions with the web UI, but requires `<OPENCODE_PASSWORD>` in the environment:
 
-`--server http://127.0.0.1:4096` requires `<OPENCODE_PASSWORD>` in the environment:
+  ```bash
+  export OPENCODE_PASSWORD="$(sudo sed -n 's/^OPENCODE_PASSWORD=//p' /etc/opencode.env | head -n 1)"
+  ```
 
-```bash
-export OPENCODE_PASSWORD="$(sudo sed -n 's/^OPENCODE_PASSWORD=//p' /etc/opencode.env | head -n 1)"
-```
+  Do not add that to `~/.bashrc` and do not print the value.
+- A bare `opencode` with no flag spawns the CLI daemon on port **49374**; stop it with:
 
-Do not put that in `~/.bashrc` and never print the value.
+  ```bash
+  opencode service stop
+  ```
 
-A bare `opencode` with no flag spawns the CLI daemon on port **49374**; stop it with:
+- `git push` asks for approval in the web UI. The `.githooks/pre-push` guard only applies after `git config core.hooksPath .githooks` in that clone.
 
-```bash
-opencode service stop
-```
+## 9. Troubleshooting
 
-Git notes:
-
-- `git push` prompts for approval in the web UI; that is expected.
-- The VS Code GUI git buttons may hide passphrase prompts — prefer the integrated terminal.
-- The local `.githooks/pre-push` only applies after running `git config core.hooksPath .githooks` in that clone.
-
-## 7. Troubleshooting
-
-### UNPROTECTED PRIVATE KEY FILE
-
-Fix the key permissions in PowerShell:
+### Permission errors (config or key)
 
 ```powershell
+icacls "$env:USERPROFILE\.ssh\config" /inheritance:r /grant:r "$($env:USERNAME):(F)"
 icacls "$env:USERPROFILE\.ssh\<KEY_NAME>" /inheritance:r /grant:r "$($env:USERNAME):(R)"
 ```
 
-### Connection or install failures
+### Connection or server-install failure
 
-Open the **Output** panel and select **Remote - SSH** for detailed logs. If the server is stuck, run **Remote-SSH: Kill VS Code Server on Host...** and reconnect.
+Open **Output** → **Remote - SSH** for the failure line. Then run **Remote-SSH: Kill VS Code Server on Host...** and reconnect.
 
 ### Too many authentication failures
 
-sshd has `MaxAuthTries 3`. Make sure the host block has `IdentitiesOnly yes` so only the configured key is offered.
+sshd uses `MaxAuthTries 3`. Use `IdentitiesOnly yes` in the host block so only the configured key is offered.
 
-### Banned by fail2ban
+### fail2ban ban
 
-The fail2ban jail has `bantime 1h`, `findtime 10m`, `maxretry 5`.
-
-- Recover from a different network (for example a phone hotspot) or the OCI serial console — **not** Cloud Shell, which has no key.
-- Unban an IP on the VM:
+The fail2ban jail is configured with `bantime 1h`, `findtime 10m`, `maxretry 5`. Recover from a different network (for example a phone hotspot) or the OCI serial console — **not** Cloud Shell, which does not hold the private key. Unban with:
 
 ```bash
 sudo fail2ban-client set sshd unbanip <IP>
 ```
 
-## 8. Second PC
+### VS Code Server disk footprint
 
-Either copy the existing key and fix its permissions with the `icacls` command above, or — better — generate a new ed25519 key on the second PC and append its `.pub` to `~/.ssh/authorized_keys` on the VM so each machine's access can be revoked independently.
+`~/.vscode-server` grows across updates and can consume disk. Disconnect first, then remove old server versions while disconnected.
+
+## 10. Second Windows PC
+
+Either copy the key and run the same `icacls` steps, or — better — generate a new ed25519 key on that machine and append its `.pub` line to `~/.ssh/authorized_keys` on the VM so each machine can be revoked independently.

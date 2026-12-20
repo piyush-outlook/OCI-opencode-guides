@@ -10,7 +10,7 @@ Practical guides for developing on the OCI server with OpenCode.
 | 04 | [04-adding-free-models-guide.md](04-adding-free-models-guide.md) | Adding provider keys vs custom OpenAI-compatible endpoints, discovering and testing free models with tool-loop and vision checks, privacy checklist, safe config rollout, and a test-status table. | 2026-12-20 |
 | 05 | [05-pr-and-verification-loop.md](05-pr-and-verification-loop.md) | Daily per-feature workflow: feature branch, Plan acceptance criteria, verify.sh, Playwright screenshots, verifier/reviewer subagents, fix loop, PR, guardrails, and recovery. | 2026-12-20 |
 | 09 | [09-prompting-cheatsheet.md](09-prompting-cheatsheet.md) | Copy-paste prompt templates for MVC/API features, bug reproduction tests, EF Core migrations, Postgres switch, disk audit, verifier/reviewer calls, and weekly usage checks. | 2026-12-20 |
-| 10 | [10-vscode-remote-ssh-guide.md](10-vscode-remote-ssh-guide.md) | Windows VS Code Remote-SSH setup: `oci-llm` alias and key permissions, remote extensions, settings, port forwarding, OpenCode CLI modes, and troubleshooting (fail2ban, key errors). | 2026-12-20 |
+| 10 | [10-vscode-remote-ssh-guide.md](10-vscode-remote-ssh-guide.md) | Windows 11 VS Code Remote-SSH setup: `oci-llm` alias and Windows ACLs for config/key, remote C# Dev Kit, port forwarding, OpenCode CLI coexistence, and troubleshooting (fail2ban, key errors). | 2026-12-20 |
 
 ## Planned
 
